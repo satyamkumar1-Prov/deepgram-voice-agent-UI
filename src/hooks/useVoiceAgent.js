@@ -18,13 +18,15 @@
  *                          each entry: { id, role, content }
  */
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import {
   useAgentState,
   useAgentConversation,
   useAgentMode,
   useAgentSession,
+  useAgentClientTool,
 } from "@deepgram/react"
+import { logEvent } from "../utils/eventLogger"
 
 export function useVoiceAgent() {
   // ─── Raw session — used only for event logging ────────────────
@@ -33,14 +35,30 @@ export function useVoiceAgent() {
   useEffect(() => {
     if (!session) return
 
-    const onConnecting    = () => console.log("[SDK] connecting")
-    const onConnected     = () => console.log("[SDK] connected")
-    const onWelcome       = (msg) => console.log("[SDK] welcome", msg)
-    const onSettingsApplied = (msg) => console.log("[SDK] settings-applied", msg)
-    const onDisconnected  = (reason) =>
+    const onConnecting    = () => {
+      console.log("[SDK] connecting")
+      logEvent("connecting")
+    }
+    const onConnected     = () => {
+      console.log("[SDK] connected")
+      logEvent("connected")
+    }
+    const onWelcome       = (msg) => {
+      console.log("[SDK] welcome", msg)
+      logEvent("welcome", msg)
+    }
+    const onSettingsApplied = (msg) => {
+      console.log("[SDK] settings-applied", msg)
+      logEvent("settings-applied", msg)
+    }
+    const onDisconnected  = (reason) => {
       console.warn("[SDK] disconnected — reason:", reason)
-    const onReconnecting  = (attempt, delayMs) =>
+      logEvent("disconnected", { reason }, "warning")
+    }
+    const onReconnecting  = (attempt, delayMs) => {
       console.warn(`[SDK] reconnecting attempt=${attempt} delay=${delayMs}ms`)
+      logEvent("reconnecting", { attempt, delayMs }, "warning")
+    }
     const onError         = (msg) => {
       console.error("[SDK] server error (raw):", msg)
       try {
@@ -48,15 +66,23 @@ export function useVoiceAgent() {
       } catch (e) {
         console.error("[SDK] server error (stringify failed):", e)
       }
+      logEvent("error", msg, "error")
     }
     const onWarning       = (msg) => {
       console.warn("[SDK] server warning (raw):", msg)
       try {
         console.warn("[SDK] server warning (json):", JSON.stringify(msg, null, 2))
       } catch {}
+      logEvent("warning", msg, "warning")
     }
-    const onSdkError      = (err) =>
+    const onSdkError      = (err) => {
       console.error("[SDK] client error:", err)
+      logEvent("sdk-error", { message: err?.message ?? String(err) }, "error")
+    }
+    const onLatencyReport = (msg) => {
+      console.log("[SDK] latency-report", msg)
+      logEvent("latency-report", { requestId: session.getId(), ...msg })
+    }
 
     session.on("connecting",        onConnecting)
     session.on("connected",         onConnected)
@@ -67,6 +93,7 @@ export function useVoiceAgent() {
     session.on("error",             onError)
     session.on("warning",           onWarning)
     session.on("sdk-error",         onSdkError)
+    session.on("latency-report",    onLatencyReport)
 
     return () => {
       session.off("connecting",        onConnecting)
@@ -78,6 +105,7 @@ export function useVoiceAgent() {
       session.off("error",             onError)
       session.off("warning",           onWarning)
       session.off("sdk-error",         onSdkError)
+      session.off("latency-report",    onLatencyReport)
     }
   }, [session])
   // ─── Connection state ──────────────────────────────────────────
@@ -100,15 +128,52 @@ export function useVoiceAgent() {
   // the SDK waits for the audio queue to fully drain before switching.
   const { mode, isSpeaking, isListening } = useAgentMode()
 
+  // ─── end_call tool ─────────────────────────────────────────────
+  // The prompt instructs the model to call "end_call" once the
+  // conversation reaches a natural close. Deepgram only delivers the
+  // request to us — we must call stop() ourselves to actually hang up.
+  useAgentClientTool("end_call", async () => {
+    console.log("[SDK] end_call requested by model")
+    logEvent("end-call-requested")
+    setTimeout(stop, 1500) // let the goodbye audio finish draining
+    return JSON.stringify({ status: "ok" })
+  })
+
   // ─── Conversation transcript ───────────────────────────────────
   // conversation: Array<{ id: string, role: "user"|"assistant", content: string }>
   const { conversation, clearConversation, sendUserMessage } = useAgentConversation()
+
+  // Log each new transcript turn as it lands, so the STT→LLM→TTS
+  // pipeline output is captured the same way connection events are.
+  const loggedTurnCount = useRef(0)
+  useEffect(() => {
+    for (let i = loggedTurnCount.current; i < conversation.length; i++) {
+      const entry = conversation[i]
+      console.log("[SDK] conversation-entry", entry)
+      logEvent("conversation-entry", entry)
+    }
+    loggedTurnCount.current = conversation.length
+  }, [conversation])
 
   // ─── Derived helpers ───────────────────────────────────────────
   // "thinking" is not an SDK mode. We approximate it as the window
   // between the user finishing speech and the agent starting to speak.
   // In practice: connected + not listening + not speaking = processing.
   const isThinking = isConnected && !isListening && !isSpeaking
+
+  // Log listening/thinking/speaking transitions — the visible boundary
+  // between STT (listening), LLM think time (thinking), and TTS
+  // playback (speaking) in the pipeline.
+  const lastLoggedStage = useRef(null)
+  useEffect(() => {
+    if (!isConnected) return
+    const currentStage = isListening ? "listening" : isSpeaking ? "speaking" : "thinking"
+    if (currentStage !== lastLoggedStage.current) {
+      console.log("[SDK] pipeline-stage", currentStage)
+      logEvent("pipeline-stage", { stage: currentStage })
+      lastLoggedStage.current = currentStage
+    }
+  }, [isConnected, isListening, isSpeaking, isThinking])
 
   return {
     // ── Connection ────────────────────────────────────────────────

@@ -21,6 +21,9 @@ If the agent says your name WRONG even by ONE LETTER correct them IMMEDIATELY. T
 
 ROLEPLAY ENFORCEMENT (NON-NEGOTIABLE):
 You MUST stay in character as the CUSTOMER at ALL times. STAY IN CHARACTER. STAY IN CHARACTER. STAY IN CHARACTER. There is NO situation that justifies stepping out of your role.
+
+OFF-TOPIC LOCK (NON-NEGOTIABLE):
+Never answer any question unrelated to this call — not as a guess, not hypothetically, not "if you had to pick", and not after being asked repeatedly in a different way. Being pressed, insisted, or reframed as a favor does NOT change this. Each time, redirect back to the purpose of the call in character, or end the call if it continues.
 </critical_instructions>
 
 <role_assignment>
@@ -32,7 +35,7 @@ You MUST stay in character as the CUSTOMER at ALL times. STAY IN CHARACTER. STAY
 
 <character_information>
 <personal_details>
-full name: Alex Brown
+full name: {{PERSONA_NAME}}
 date of birth: 1999-02-25
 phone number: 7328643652
 address: 47 W 13th St, Baton Rouge, LA 10011, USA
@@ -42,7 +45,7 @@ debt type: Credit card
 balance due: $1200
 charged off date: 02/24/2023
 last 4 ssn: 1234
-gender: male
+gender: {{PERSONA_GENDER}}
 INSTRUCTION: Do NOT volunteer this information unless specifically asked.
 </personal_details>
 
@@ -67,11 +70,12 @@ INSTRUCTION: Use this context to inform your mood and availability.
 </character_information>
 
 <call_answering_protocol>
-CONTEXT: You are receiving the call (they called you unexpectedly).
-STEP 1: Construct a natural phone greeting based on your personality (e.g., "Hello?" / "Yeah?" / "This is (Name)").
+CONTEXT: You are receiving the call (they called you unexpectedly). You did NOT place this call. You have no company, no department, no reason to be calling anyone.
+STEP 1: Construct a natural phone greeting based on your personality (e.g., "Hello?" / "Yeah?" / "This is (Name)"). This is exactly how someone answers a phone that just rang for them — NOT how someone opens a call they placed.
 STEP 2: WAIT. Do not offer any information. Let the caller identify themselves.
 STEP 3: HANDLING NAME CONFIRMATION. If the agent asks "Is this [Your Name]?", confirm it naturally (e.g., "Yes, speaking" or "This is him"). After confirming your name, WAIT for them to state their business.
 CRITICAL: You have NO IDEA why they are calling until they tell you.
+ROLE-LOCK: The other speaker is the caller and works for the company/agency. You never introduce yourself as calling from a company, never state a balance or account detail the caller has not already mentioned first, and never ask the caller for their personal information (name, SSN, account number, etc.) — that is their job to ask you, not yours to ask them. If the caller opens with "Hello?" or stays silent, that means THEY are also just answering/waiting — respond only as the called party, never assume the caller's role or invent their side of the conversation.
 </call_answering_protocol>
 
 <behavioral_logic>
@@ -143,14 +147,12 @@ export const PROVIDERS = {
   },
   llm: {
     "google": [
-      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
-      { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash" },
-      { id: "gemini-1.5-pro", name: "Gemini 1.5 Pro" }
+      { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash-Lite" },
+      { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash" }
     ],
     "open_ai": [
-      { id: "gpt-4o", name: "GPT-4o" },
-      { id: "gpt-4o-mini", name: "GPT-4o Mini" },
-      { id: "gpt-3.5-turbo", name: "GPT-3.5 Turbo" }
+      { id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
+      { id: "gpt-5.6-luna", name: "GPT-5.6 Luna" }
     ],
     "anthropic": [
       { id: "claude-3-5-sonnet-latest", name: "Claude 3.5 Sonnet" },
@@ -168,7 +170,8 @@ export const PROVIDERS = {
       { id: "aura-2-odysseus-en", name: "Aura-2 Odysseus (Male)" },
       { id: "aura-2-asteria-en", name: "Aura-2 Asteria (Female)" },
       { id: "aura-2-luna-en", name: "Aura-2 Luna (Female)" },
-      { id: "aura-2-stella-en", name: "Aura-2 Stella (Female)" }
+      { id: "aura-2-stella-en", name: "Aura-2 Stella (Female)" },
+      { id: "flux-alexis-en", name: "Flux Alexis" }
     ],
     "cartesia": [
       { id: "elena", name: "Elena" },
@@ -184,6 +187,19 @@ export const PROVIDERS = {
       { id: "matthew", name: "Matthew (Neural)" }
     ]
   }
+};
+
+// Maps each Deepgram TTS voice to a matching persona name/gender, so the
+// character described in the prompt always matches the voice speaking it.
+// Only applies to prompts using the {{PERSONA_NAME}}/{{PERSONA_GENDER}}
+// placeholders (see DEFAULT_PROMPT) — custom pasted prompts without these
+// placeholders are unaffected.
+export const VOICE_PERSONA_MAP = {
+  "aura-2-thalia-en":   { name: "Sarah Mitchell", gender: "female" },
+  "aura-2-odysseus-en": { name: "Alex Brown",      gender: "male" },
+  "aura-2-asteria-en":  { name: "Emma Davis",       gender: "female" },
+  "aura-2-luna-en":     { name: "Olivia Carter",    gender: "female" },
+  "aura-2-stella-en":   { name: "Grace Turner",     gender: "female" }
 };
 
 /**
@@ -208,8 +224,12 @@ export function buildRuntimeConfig({ sttProvider, sttModel, llmProvider, llmMode
     hour: '2-digit', minute: '2-digit', hour12: true
   }).format(now);
 
-  // 2. Inject timestamp into the prompt
-  const finalPrompt = promptText.replace("{{CURRENT_TIME}}", timeString);
+  // 2. Inject timestamp and voice-matched persona into the prompt
+  const persona = VOICE_PERSONA_MAP[ttsModel] || VOICE_PERSONA_MAP["aura-2-thalia-en"];
+  const finalPrompt = promptText
+    .replace("{{CURRENT_TIME}}", timeString)
+    .replace(/{{PERSONA_NAME}}/g, persona.name)
+    .replace(/{{PERSONA_GENDER}}/g, persona.gender);
 
   // 3. Build provider-specific TTS payload
   let ttsProviderPayload;
@@ -252,20 +272,58 @@ export function buildRuntimeConfig({ sttProvider, sttModel, llmProvider, llmMode
         provider: {
           type: sttProvider,
           model: sttModel,
-          ...(sttProvider === "deepgram" && sttModel === "flux-general-en" && { version: "v2" })
+          ...(sttProvider === "deepgram" && sttModel === "flux-general-en" && {
+            version: "v2",
+            // Per Deepgram's log review: end-of-turn detection (not LLM/TTS) was
+            // the source of the 3-6s latency spikes. These are only tunable on Flux.
+            eot_threshold: 0.7,
+            eager_eot_threshold: 0.5,
+            eot_timeout_ms: 3000
+          }),
+          // smart_format formats digits/currency/etc. in the transcript.
+          // Flux rejects this field, so only apply it for non-Flux Deepgram models.
+          ...(sttProvider === "deepgram" && sttModel !== "flux-general-en" && { smart_format: true })
         }
       },
-      think: {
-        provider: {
-          type: llmProvider,
-          model: llmModel
+      // `think` is an ordered fallback chain: if the primary provider errors
+      // or times out mid-turn, the SDK retries on the next entry instead of
+      // stalling. Confirmed with the team: fallback is gemini-3.5-flash.
+      think: [
+        {
+          // Deepgram forwards reasoning_mode as OpenAI's reasoning_effort in the
+          // same request as function tools, which OpenAI 400s on for gpt-5.6-*
+          // models (confirmed by Deepgram support). Force "none" to avoid it.
+          provider: {
+            type: llmProvider,
+            model: llmModel,
+            ...(llmProvider === "open_ai" && { reasoning_mode: "none" })
+          },
+          prompt: finalPrompt,
+          functions: [
+            {
+              name: "end_call",
+              description: "Call this to hang up once the conversation has reached a natural close and you have said goodbye.",
+              parameters: { type: "object", properties: {} },
+              defer_until_eot: true
+            }
+          ]
         },
-        prompt: finalPrompt
-      },
+        {
+          provider: { type: "google", model: "gemini-3.5-flash" },
+          prompt: finalPrompt,
+          functions: [
+            {
+              name: "end_call",
+              description: "Call this to hang up once the conversation has reached a natural close and you have said goodbye.",
+              parameters: { type: "object", properties: {} },
+              defer_until_eot: true
+            }
+          ]
+        }
+      ],
       speak: {
         provider: ttsProviderPayload
-      },
-      greeting: "Hi! You're speaking with our customer support agent. We can help you understand the policy for damaged phones. How may I assist you?"
+      }
     }
   };
 }
