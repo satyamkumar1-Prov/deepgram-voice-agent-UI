@@ -15,6 +15,13 @@ export function usePlaygroundControls() {
 
 export function DeepgramProvider({ children }) {
   const DEEPGRAM_API_KEY = import.meta.env.VITE_DEEPGRAM_API_KEY
+  // India regional endpoint (STT + TTS only — the LLM "think" step still
+  // routes globally; see https://developers.deepgram.com/reference/regional-endpoints#india-endpoint).
+  const useIndiaEndpoint = import.meta.env.VITE_DEEPGRAM_REGION === "india"
+  // Base URL only — the SDK appends "/v1/agent/converse" itself, so including
+  // the path here causes a doubled-path 404 (confirmed by reading the
+  // minified @deepgram/agents source: config.url is passed as `baseUrl`).
+  const agentWsUrl = useIndiaEndpoint ? "wss://api.in.deepgram.com" : undefined
 
   // We set the defaults to Deepgram/Google to ensure a successful first connection
   const [sttProvider, setSttProvider] = useState("deepgram")
@@ -67,6 +74,7 @@ export function DeepgramProvider({ children }) {
       input: { encoding: "linear16", sampleRate: 16000 },
       output: { encoding: "linear16", sampleRate: 24000 }
     },
+    ...(agentWsUrl ? { url: agentWsUrl } : {}),
     ...compiledAgentSettings
   }
 

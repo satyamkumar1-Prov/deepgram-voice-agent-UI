@@ -9,9 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@deepgram/agents": "^0.1.1",
+    "@deepgram/agents": "^0.2.0",
     "@deepgram/agents-widget": "^0.1.7",
-    "@deepgram/react": "^0.1.0",
+    "@deepgram/react": "^0.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -20,5 +20,8 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.1",
     "vite": "^5.4.1"
+  },
+  "overrides": {
+    "@deepgram/agents": "^0.2.0"
   }
 }
