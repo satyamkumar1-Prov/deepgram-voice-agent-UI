@@ -7,8 +7,6 @@ COPY package*.json ./
 RUN npm ci
 
 # Copy source and build with Deepgram key injected at build time
-
-COPY .env .env
 COPY . .
 ARG VITE_DEEPGRAM_API_KEY
 ENV VITE_DEEPGRAM_API_KEY=${VITE_DEEPGRAM_API_KEY}

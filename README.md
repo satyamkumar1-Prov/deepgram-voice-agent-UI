@@ -49,10 +49,18 @@ npm install
 
 ### Step B: Create env file
 
-Create `.env` in project root with:
+Copy `.env.example` to `.env`, then update the values:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Set the following in `.env`:
 
 ```env
 VITE_DEEPGRAM_API_KEY=your_real_deepgram_api_key
+VITE_DEEPGRAM_REGION=
+# Optional: set to india for the India endpoint
 ```
 
 ### Step C: Start development server
@@ -81,6 +89,10 @@ npm run preview
 Required:
 
 - `VITE_DEEPGRAM_API_KEY`
+
+Optional:
+
+- `VITE_DEEPGRAM_REGION` (set to `india` for India endpoint)
 
 Notes:
 
